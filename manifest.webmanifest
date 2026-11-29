@@ -1,0 +1,18 @@
+{
+  "name": "영어 필수 3,000단어",
+  "short_name": "단어 3000",
+  "description": "미국 영어 필수 3,000단어를 카드로 외우고 학습 기록을 남기는 앱",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./#home",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F5F8",
+  "theme_color": "#F3F5F8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
