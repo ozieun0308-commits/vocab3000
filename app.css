@@ -130,6 +130,9 @@ html.locked, html.locked body { overflow: hidden; }
 
 .quiet { display: grid; gap: 3px; }
 .quiet span { font-size: 13.5px; color: var(--muted); }
+#reviewBox { display: grid; gap: 10px; }
+#reviewBox:empty { display: none; }
+.btn.miss { background: var(--no-soft); border-color: transparent; color: var(--no); }
 
 .decks { display: grid; gap: 10px; }
 .deck {

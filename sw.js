@@ -1,6 +1,6 @@
 /* 단어 3000 서비스 워커: 앱 파일을 기기에 저장해 인터넷 없이도 열리게 한다.
    앱을 고치면 CACHE 이름의 숫자를 올린다. */
-var CACHE = 'vocab3000-v1';
+var CACHE = 'vocab3000-v2';
 var FONT_CACHE = 'vocab3000-fonts';
 var CORE = [
   './',
@@ -15,7 +15,10 @@ var CORE = [
 ];
 
 self.addEventListener('install', function (event) {
-  event.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload'로 브라우저에 남은 예전 파일 대신 서버의 새 파일을 받는다
+  event.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(CORE.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (event) {

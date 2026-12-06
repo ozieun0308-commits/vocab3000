@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.0.0';
+  var APP_VERSION = '1.1.0';
   var STORE_KEY = 'vocab3000-app';
   var INSTALL_KEY = 'vocab3000-install-hidden';
   var TIER_NAME = { 1: '기초', 2: '중급', 3: '심화' };
@@ -47,6 +47,7 @@
   function cleanWord(x) {
     var o = { s: x.s, n: num(x.n), x: num(x.x) };
     if (isDate(x.t)) o.t = x.t;
+    if (isDate(x.xd)) o.xd = x.xd;
     if (x.s === 'l') { o.b = Math.min(5, Math.max(1, num(x.b) || 1)); o.due = isDate(x.due) ? x.due : today(); }
     return o;
   }
@@ -87,13 +88,14 @@
 
   function counts() {
     var t = today();
-    var r = { due: 0, wrong: 0, known: 0, learning: 0, tier: { 1: { k: 0, l: 0, n: 0, tot: 0 }, 2: { k: 0, l: 0, n: 0, tot: 0 }, 3: { k: 0, l: 0, n: 0, tot: 0 } } };
+    var r = { due: 0, wrong: 0, known: 0, learning: 0, todayMissed: 0, tier: { 1: { k: 0, l: 0, n: 0, tot: 0 }, 2: { k: 0, l: 0, n: 0, tot: 0 }, 3: { k: 0, l: 0, n: 0, tot: 0 } } };
     WORDS.forEach(function (x) {
       var s = store.w[x.w], tc = r.tier[x.t];
       tc.tot++;
       if (!s) { tc.n++; return; }
       if (s.s === 'k') { tc.k++; r.known++; } else { tc.l++; r.learning++; if (s.due <= t) r.due++; }
       if (s.x > 0) r.wrong++;
+      if (missedToday(s, t)) r.todayMissed++;
     });
     return r;
   }
@@ -113,8 +115,17 @@
     return best ? { date: best, count: cnt } : null;
   }
 
+  /* 오늘 모르겠어요를 누른 단어인지. 1.1.0 이전 기록에는 xd(마지막으로 모른 날)가 없어서,
+     "오늘 학습했고 복습 1단계이며 내일이 복습일"이면 오늘 모른 단어로 본다. */
+  function missedToday(s, t) {
+    if (!s) return false;
+    if (s.xd) return s.xd === t;
+    return s.s === 'l' && s.b === 1 && s.t === t && s.due === addDays(t, 1);
+  }
+
   function deckSource(kind, tier) {
     var t = today();
+    if (kind === 'today') return WORDS.filter(function (x) { return missedToday(store.w[x.w], t); });
     if (kind === 'review') {
       return WORDS.filter(function (x) { var s = store.w[x.w]; return s && s.s === 'l' && s.due <= t; })
         .sort(function (a, b) { var sa = store.w[a.w], sb = store.w[b.w]; return sa.due < sb.due ? -1 : sa.due > sb.due ? 1 : sa.b - sb.b; });
@@ -129,18 +140,21 @@
   }
   function deckTitle(kind, tier) {
     if (kind === 'new') return TIER_LABEL[tier] + ' 새 단어';
-    return { review: '오늘의 복습', wrong: '오답 노트', known: '외운 단어 다시 보기' }[kind] || '';
+    return { review: '오늘의 복습', today: '오늘 모른 단어 다시', wrong: '오답 노트', known: '외운 단어 다시 보기' }[kind] || '';
   }
 
   /* 카드 한 장에 답했을 때 기록을 바꾸고, 되돌리기용 이전 상태를 돌려준다 */
-  function answer(x, yes) {
+  function answer(x, yes, practice) {
     var t = today();
     var prevW = store.w[x.w] ? JSON.parse(JSON.stringify(store.w[x.w])) : null;
     var prevD = store.d[t] ? JSON.parse(JSON.stringify(store.d[t])) : null;
     var s = store.w[x.w] || { s: 'n', n: 0, x: 0 };
     var day = dayRec(t);
     s.n = (s.n || 0) + 1; s.t = t; day.c++;
-    if (yes) {
+    if (practice && s.s === 'l') {
+      // 연습: 오늘 학습량에는 넣되 복습 단계·다음 복습일·틀린 횟수는 그대로 둔다
+      if (yes) day.y++; else { day.n++; s.xd = t; }
+    } else if (yes) {
       day.y++;
       if (s.s === 'l') {
         s.b = (s.b || 1) + 1;
@@ -148,7 +162,7 @@
         else s.due = addDays(t, INTERVAL[s.b]);
       } else if (s.s !== 'k') { s.s = 'k'; day.k++; }
     } else {
-      day.n++; s.x = (s.x || 0) + 1; s.s = 'l'; s.b = 1; s.due = addDays(t, 1);
+      day.n++; s.x = (s.x || 0) + 1; s.s = 'l'; s.b = 1; s.due = addDays(t, 1); s.xd = t;
     }
     store.w[x.w] = s;
     save();
@@ -178,7 +192,7 @@
     'wq', 'wTiers', 'wFilters', 'wCount', 'wList', 'wMore', 'statTiles', 'heatWrap', 'heatReadout', 'recentTable', 'recentBody', 'recentEmpty',
     'wrongList', 'wrongStart', 'optGoal', 'persistText', 'btnExport', 'btnImport', 'importFile', 'btnReset', 'aboutText',
     'session', 'sClose', 'sTitle', 'sCount', 'sUndo', 'sTally', 'sToday', 'sMeter', 'card', 'cardFront', 'cardBack', 'sSay', 'stampYes', 'stampNo',
-    'sDone', 'sNo', 'sYes', 'dlg', 'dlgTitle', 'dlgText', 'dlgCancel', 'dlgOk', 'toast'].forEach(function (id) { els[id] = $(id); });
+    'sDone', 'sNo', 'sYes', 'sHint', 'dlg', 'dlgTitle', 'dlgText', 'dlgCancel', 'dlgOk', 'toast'].forEach(function (id) { els[id] = $(id); });
   var tabs = [].slice.call(document.querySelectorAll('.tab'));
   var viewEls = {};
   VIEWS.forEach(function (v) { viewEls[v] = $('v-' + v); });
@@ -260,13 +274,18 @@
     els.todaySub.textContent = rec.c === 0 ? '아직 시작 전이에요'
       : (met ? '오늘 목표 달성' : '목표까지 ' + fmt(goal - rec.c) + '장') + ' · 새로 외운 단어 ' + fmt(rec.k) + '개';
 
+    var box = [];
     if (c.due > 0) {
-      els.reviewBox.innerHTML = '<button type="button" class="btn primary block big" data-kind="review" data-tier="0">오늘 복습할 단어 ' + fmt(c.due) + '개 시작</button>';
+      box.push('<button type="button" class="btn primary block big" data-kind="review" data-tier="0">오늘 복습할 단어 ' + fmt(c.due) + '개 시작</button>');
     } else {
       var nd = nextDue();
-      els.reviewBox.innerHTML = '<div class="panel quiet"><b>오늘 복습할 단어가 없어요</b><span>' +
-        (nd ? '다음 복습은 ' + labelDate(nd.date) + ', ' + fmt(nd.count) + '개예요.' : '모르겠어요를 누른 단어는 다음 날부터 여기에 나와요.') + '</span></div>';
+      box.push('<div class="panel quiet"><b>오늘 복습할 단어가 없어요</b><span>' +
+        (nd ? '다음 복습은 ' + labelDate(nd.date) + ', ' + fmt(nd.count) + '개예요.' : '모르겠어요를 누른 단어는 다음 날부터 여기에 나와요.') + '</span></div>');
     }
+    if (c.todayMissed > 0) {
+      box.push('<button type="button" class="btn block miss" data-kind="today" data-tier="0">오늘 모른 단어 ' + fmt(c.todayMissed) + '개 다시 보기</button>');
+    }
+    els.reviewBox.innerHTML = box.join('');
     els.tierDecks.innerHTML = [1, 2, 3].map(function (tier) {
       var tc = c.tier[tier];
       return deckHTML({ kind: 'new', tier: tier, title: TIER_LABEL[tier], count: tc.n ? '새 단어 ' + fmt(tc.n) : '모두 시작함',
@@ -319,6 +338,8 @@
     var c = counts(), html = [];
     html.push(deckHTML({ kind: 'review', title: '오늘의 복습', count: c.due ? fmt(c.due) + '개' : '없음',
       meta: '학습 중인 단어 ' + fmt(c.learning) + '개 중 오늘 볼 차례인 단어', disabled: !c.due }));
+    html.push(deckHTML({ kind: 'today', cls: 'tx', title: '오늘 모른 단어', count: fmt(c.todayMissed) + '개',
+      meta: '오늘 모르겠어요를 누른 단어를 다시 연습해요. 복습 일정은 그대로예요', disabled: !c.todayMissed }));
     [1, 2, 3].forEach(function (tier) {
       var tc = c.tier[tier];
       html.push(deckHTML({ kind: 'new', tier: tier, title: TIER_LABEL[tier] + ' 새 단어', count: fmt(tc.n) + '개',
@@ -567,7 +588,7 @@
     var src = deckSource(kind, tier);
     if (!src.length) { toast('지금 볼 카드가 없어요.'); return; }
     if (kind !== 'wrong' && store.s.shuffle) shuffleArr(src);
-    S = { kind: kind, tier: tier, title: deckTitle(kind, tier), cards: src.slice(0, sizeFor(src.length)), at: 0, missed: [], tally: { y: 0, n: 0 }, undo: [], seen: new Set() };
+    S = { kind: kind, tier: tier, title: deckTitle(kind, tier), cards: src.slice(0, sizeFor(src.length)), at: 0, missed: [], tally: { y: 0, n: 0 }, undo: [], seen: new Set(), practice: kind === 'today' };
     if (location.hash === '#session') showSession(); else location.hash = 'session';
   }
   function showSession() {
@@ -619,6 +640,9 @@
     els.sToday.textContent = '오늘 ' + fmt(rec ? rec.c : 0) + ' / ' + fmt(store.s.goal) + '장';
     els.sMeter.style.width = (n ? S.at / n * 100 : 0).toFixed(1) + '%';
     els.sUndo.disabled = !S.undo.length;
+    els.sHint.textContent = S.practice
+      ? '연습 중 · 여기서 맞혀도 복습 일정은 그대로예요'
+      : '카드를 누르면 뒤집혀요 · 오른쪽으로 밀면 외움, 왼쪽으로 밀면 모름';
   }
   function showCard() {
     if (!S) return;
@@ -642,7 +666,8 @@
   function renderDone() {
     var rest = remaining().length, rec = store.d[today()] || { c: 0 }, goal = store.s.goal, btns = [];
     var h = S.tally.n === 0 ? '한 묶음 끝, 전부 외웠어요' : '한 묶음 끝';
-    var p = '외움 ' + fmt(S.tally.y) + '개 · 모름 ' + fmt(S.tally.n) + '개<br>오늘 ' + fmt(rec.c) + ' / ' + fmt(goal) + '장' + (rec.c >= goal ? ' · 목표 달성' : '');
+    var p = '외움 ' + fmt(S.tally.y) + '개 · 모름 ' + fmt(S.tally.n) + '개<br>오늘 ' + fmt(rec.c) + ' / ' + fmt(goal) + '장' + (rec.c >= goal ? ' · 목표 달성' : '') +
+      (S.practice ? '<br>연습이라 복습 일정은 바뀌지 않았어요' : '');
     if (S.missed.length) btns.push('<button type="button" class="act yes" data-done="missed">모른 단어 ' + fmt(S.missed.length) + '개 다시</button>');
     if (rest) btns.push('<button type="button" class="act ' + (S.missed.length ? 'no' : 'yes') + '" data-done="next">다음 ' + fmt(Math.min(sizeFor(rest), rest)) + '개 계속</button>');
     btns.push('<button type="button" class="link" data-done="close">끝내기</button>');
@@ -650,19 +675,19 @@
     var first = els.sDone.querySelector('button');
     if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
   }
-  function newRound(cards, title) {
-    S.cards = cards; S.at = 0; S.missed = []; S.tally = { y: 0, n: 0 }; S.undo = []; S.title = title;
+  function newRound(cards, title, practice) {
+    S.cards = cards; S.at = 0; S.missed = []; S.tally = { y: 0, n: 0 }; S.undo = []; S.title = title; S.practice = !!practice;
     showCard();
     try { els.card.focus({ preventScroll: true }); } catch (e) {}
   }
   els.sDone.addEventListener('click', function (e) {
     var b = e.target.closest('[data-done]'); if (!b || !S) return;
     var a = b.dataset.done;
-    if (a === 'missed') newRound(shuffleArr(S.missed.slice()), '모른 단어 다시');
+    if (a === 'missed') newRound(shuffleArr(S.missed.slice()), '모른 단어 다시', true);
     else if (a === 'next') {
       var src = remaining();
       if (S.kind !== 'wrong' && store.s.shuffle) shuffleArr(src);
-      newRound(src.slice(0, sizeFor(src.length)), deckTitle(S.kind, S.tier));
+      newRound(src.slice(0, sizeFor(src.length)), deckTitle(S.kind, S.tier), S.kind === 'today');
     } else endSession();
   });
 
@@ -678,7 +703,7 @@
   }
   function decide(yes) {
     if (!S || busy || S.at >= S.cards.length) return;
-    var x = S.cards[S.at], u = answer(x, yes);
+    var x = S.cards[S.at], u = answer(x, yes, S.practice);
     u.yes = yes; u.at = S.at;
     S.undo.push(u); S.seen.add(x.w);
     if (yes) S.tally.y++; else { S.tally.n++; S.missed.push(x); }
@@ -820,6 +845,11 @@
 
   /* ---------- 시작 ---------- */
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // 새 버전이 설치되면, 학습 중이 아닐 때 바로 새로 고쳐 새 버전을 보여 준다
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (hadController && els.session.hidden && els.dlg.hidden) location.reload();
+    });
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   renderInstall();
