@@ -128,6 +128,12 @@ html.locked, html.locked body { overflow: hidden; }
 .today-sub { font-size: 13.5px; color: var(--muted); }
 .today.met .today-sub { color: var(--t1); font-weight: 600; }
 
+.wotd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding-right: 8px; }
+.wotd .w { font-size: 26px; line-height: 1.25; }
+.wotd .m { grid-column: 1; font-size: 15px; overflow-wrap: anywhere; }
+.wotd .say { grid-column: 2; grid-row: 1 / span 2; }
+.st.k { color: var(--t1); background: var(--t1-soft); }
+
 .quiet { display: grid; gap: 3px; }
 .quiet span { font-size: 13.5px; color: var(--muted); }
 #reviewBox { display: grid; gap: 10px; }
