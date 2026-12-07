@@ -294,6 +294,25 @@ html.locked, html.locked body { overflow: hidden; }
 .f-mean { max-width: 24ch; font-size: 22px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; text-wrap: balance; }
 .f-hint { position: absolute; left: 0; right: 0; bottom: 18px; font-size: 13px; color: var(--muted); }
 .card-say { position: absolute; top: 12px; right: 12px; z-index: 2; width: 44px; height: 44px; }
+.face[aria-hidden="true"] { pointer-events: none; }
+/* 예문이 있는 뒷면: 단어·뜻을 위로 올리고 아래에 예문 3개. 화면이 작으면 예문 칸만 위아래로 스크롤 */
+.face.back.has-ex { justify-content: flex-start; gap: 6px; padding: 54px 16px 16px; }
+.face.back.has-ex .f-mean { max-width: 100%; font-size: 18px; }
+.f-ex {
+  flex: 1 1 auto; min-height: 0; width: 100%; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line);
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; text-align: left;
+}
+.f-ex-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 4px 8px; font-size: 12px; color: var(--muted); }
+.f-ex-h b { font-size: 13px; color: var(--ink); }
+.f-ex ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ex {
+  appearance: none; display: grid; gap: 3px; width: 100%; padding: 9px 12px; text-align: left;
+  border: 0; border-radius: 12px; background: var(--surface-2); cursor: pointer;
+}
+.ex[aria-expanded="true"] { background: var(--accent-soft); }
+.ex-en { font-size: 15px; line-height: 1.45; }
+.ex-en b { color: var(--accent); font-weight: 700; }
+.ex-ko { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 .stamp {
   position: absolute; top: 20px; z-index: 3; padding: 3px 12px; opacity: 0; pointer-events: none;
   font-size: 18px; font-weight: 800; border: 2px solid currentColor; border-radius: 8px; background: var(--surface);

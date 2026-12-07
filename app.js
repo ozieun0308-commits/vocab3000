@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.2.0';
+  var APP_VERSION = '1.3.0';
   var STORE_KEY = 'vocab3000-app';
   var INSTALL_KEY = 'vocab3000-install-hidden';
   var TIER_NAME = { 1: '기초', 2: '중급', 3: '심화' };
@@ -84,7 +84,7 @@
   function dayRec(day) { return store.d[day] || (store.d[day] = { c: 0, y: 0, n: 0, k: 0 }); }
 
   /* ---------- 단어 데이터 ---------- */
-  var WORDS = [], ALPHA = [];
+  var WORDS = [], ALPHA = [], EX = dict();
 
   function counts() {
     var t = today();
@@ -628,6 +628,22 @@
   }
   function endSession() { if (location.hash === '#session') history.back(); else { hideSession(); renderAll(); } }
 
+  /* 예문: sentences.json = { 단어: [[영어, 한국어], ...] }. 영어 문장에서 *별표*로 감싼 부분이 그 단어라 굵게 보여 준다.
+     해석은 처음엔 숨겨 두고, 문장을 누르면 펼친다. */
+  function exHTML(x) {
+    var list = EX[x.w];
+    if (!list || !list.length) return '';
+    return '<div class="f-ex"><div class="f-ex-h"><b>예문</b><span>문장을 누르면 해석이 보여요</span></div><ol>' + list.map(function (p) {
+      return '<li><button type="button" class="ex" aria-expanded="false">' +
+        '<span class="ex-en" lang="en">' + esc(p[0]).replace(/\*([^*]+)\*/g, '<b>$1</b>') + '</span>' +
+        '<span class="ex-ko" hidden>' + esc(p[1]) + '</span></button></li>';
+    }).join('') + '</ol></div>';
+  }
+  function toggleEx(b) {
+    var open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    b.querySelector('.ex-ko').hidden = !open;
+  }
   function faceHTML(x, side) {
     var s = store.w[x.w];
     var meta = '<div class="f-meta"><span class="tier t' + x.t + '">' + TIER_NAME[x.t] + '</span><span class="pos">' + esc(x.p) + '</span>' +
@@ -637,7 +653,12 @@
     if (side === 'front') {
       return meta + (store.s.reverse ? mean : word(wordSize(x.w))) + '<div class="f-hint">눌러서 ' + (store.s.reverse ? '단어' : '뜻') + ' 보기</div>';
     }
-    return meta + word(Math.min(32, wordSize(x.w))) + mean;
+    var ex = exHTML(x);
+    return meta + word(Math.min(ex ? 28 : 32, wordSize(x.w))) + mean + ex;
+  }
+  function renderBack(x) {
+    els.cardBack.innerHTML = faceHTML(x, 'back');
+    els.cardBack.classList.toggle('has-ex', !!EX[x.w]);
   }
   function setFlip(on) {
     flipped = on;
@@ -678,7 +699,7 @@
     setFlip(false);
     var x = S.cards[S.at];
     els.cardFront.innerHTML = faceHTML(x, 'front');
-    els.cardBack.innerHTML = faceHTML(x, 'back');
+    renderBack(x);
     void els.card.offsetWidth;
     els.card.classList.remove('no-anim');
     if (!reduceMotion) { els.card.classList.remove('enter'); void els.card.offsetWidth; els.card.classList.add('enter'); }
@@ -744,7 +765,8 @@
   els.card.addEventListener('pointerdown', function (e) {
     if (busy || !S || e.target.closest('.say')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, moved: false };
+    // 예문 위에서 시작해도 스와이프는 그대로 되고, 움직이지 않고 떼면 카드 대신 그 예문의 해석을 펼친다
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, moved: false, ex: e.target.closest('.ex') };
     try { els.card.setPointerCapture(e.pointerId); } catch (err) {}
   });
   els.card.addEventListener('pointermove', function (e) {
@@ -763,7 +785,7 @@
     if (!drag || e.pointerId !== drag.id) return;
     var d = drag; drag = null;
     els.card.classList.remove('dragging');
-    if (!d.moved) { if (!cancelled) setFlip(!flipped); return; }
+    if (!d.moved) { if (!cancelled) { if (d.ex) toggleEx(d.ex); else setFlip(!flipped); } return; }
     if (!cancelled && Math.abs(d.dx) > 90) { decide(d.dx > 0); return; }
     els.card.style.transform = '';
     els.stampYes.style.opacity = '0';
@@ -771,6 +793,11 @@
   }
   els.card.addEventListener('pointerup', function (e) { endDrag(e, false); });
   els.card.addEventListener('pointercancel', function (e) { endDrag(e, true); });
+  // 키보드(Enter·Space)로 예문 버튼을 누른 경우. 손가락·마우스 클릭은 위 endDrag에서 이미 처리했으니(detail > 0) 건너뛴다.
+  els.cardBack.addEventListener('click', function (e) {
+    var b = e.target.closest('.ex');
+    if (b && e.detail === 0) toggleEx(b);
+  });
   els.sYes.addEventListener('click', function () { decide(true); });
   els.sNo.addEventListener('click', function () { decide(false); });
   els.sUndo.addEventListener('click', undoLast);
@@ -875,6 +902,16 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   renderInstall();
+  // 예문은 단어 목록보다 커서 앱을 먼저 띄운 뒤 따로 받는다. 못 받아도 카드는 예문 없이 그대로 쓸 수 있다.
+  function loadExamples() {
+    fetch('sentences.json')
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (data) {
+        Object.keys(data).forEach(function (k) { EX[k] = data[k]; });
+        if (S && S.at < S.cards.length) renderBack(S.cards[S.at]);
+      })
+      .catch(function () {});
+  }
   fetch('words.json')
     .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
     .then(function (rows) {
@@ -883,6 +920,7 @@
       var h = location.hash.replace('#', '');
       if (VIEWS.indexOf(h) === -1) history.replaceState(null, '', '#home');
       route();
+      loadExamples();
     })
     .catch(function () {
       els.reviewBox.innerHTML = '<div class="panel quiet"><b>단어 목록을 불러오지 못했어요</b><span>인터넷에 연결한 뒤 앱을 다시 열어 주세요. 한 번 열고 나면 그다음부터는 인터넷 없이도 돼요.</span></div>';
