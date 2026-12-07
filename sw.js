@@ -8,6 +8,7 @@ var CORE = [
   './app.css',
   './app.js',
   './words.json',
+  './sentences.json',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
