@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.2.0';
   var STORE_KEY = 'vocab3000-app';
   var INSTALL_KEY = 'vocab3000-install-hidden';
   var TIER_NAME = { 1: '기초', 2: '중급', 3: '심화' };
@@ -188,7 +188,7 @@
   /* ---------- 요소 ---------- */
   var els = {};
   ['viewTitle', 'streakPill', 'install', 'installText', 'installBtn', 'installClose', 'today', 'ringFg', 'todayCards', 'todayGoal', 'todaySub',
-    'reviewBox', 'tierDecks', 'chart14', 'chartReadout', 'studyDecks', 'optSize', 'optShuffle', 'optReverse', 'optSpeak', 'rowSpeak',
+    'reviewBox', 'wotd', 'tierDecks', 'chart14', 'chartReadout', 'studyDecks', 'optSize', 'optShuffle', 'optReverse', 'optSpeak', 'rowSpeak',
     'wq', 'wTiers', 'wFilters', 'wCount', 'wList', 'wMore', 'statTiles', 'heatWrap', 'heatReadout', 'recentTable', 'recentBody', 'recentEmpty',
     'wrongList', 'wrongStart', 'optGoal', 'persistText', 'btnExport', 'btnImport', 'importFile', 'btnReset', 'aboutText',
     'session', 'sClose', 'sTitle', 'sCount', 'sUndo', 'sTally', 'sToday', 'sMeter', 'card', 'cardFront', 'cardBack', 'sSay', 'stampYes', 'stampNo',
@@ -286,6 +286,7 @@
       box.push('<button type="button" class="btn block miss" data-kind="today" data-tier="0">오늘 모른 단어 ' + fmt(c.todayMissed) + '개 다시 보기</button>');
     }
     els.reviewBox.innerHTML = box.join('');
+    renderWotd(t);
     els.tierDecks.innerHTML = [1, 2, 3].map(function (tier) {
       var tc = c.tier[tier];
       return deckHTML({ kind: 'new', tier: tier, title: TIER_LABEL[tier], count: tc.n ? '새 단어 ' + fmt(tc.n) : '모두 시작함',
@@ -293,6 +294,27 @@
     }).join('');
     renderChart14();
   }
+
+  /* 오늘의 단어: 하루 동안은 같은 단어, 날짜가 바뀌면 다른 단어.
+     날 번호에 단어 수(3,000)와 서로소인 7919를 곱해서, 3,000일 동안 같은 단어가 다시 나오지 않고 단계도 골고루 섞인다. */
+  function wordOfDay(t) {
+    var d = parseD(t), n = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+    return WORDS[(n * 7919) % WORDS.length];
+  }
+  function renderWotd(t) {
+    var x = wordOfDay(t), s = store.w[x.w];
+    var posTitle = x.p.split('·').map(function (p) { return POS_FULL[p] || p; }).join(', ');
+    var state = !s ? '' : s.s === 'k' ? '<span class="st k">외운 단어</span>' : '<span class="st l">학습 중</span>';
+    els.wotd.dataset.i = x.i;
+    els.wotd.innerHTML = '<div class="head"><span class="w" lang="en">' + esc(x.w) + '</span>' +
+      '<span class="pos" title="' + esc(posTitle) + '">' + esc(x.p) + '</span><span class="tier t' + x.t + '">' + TIER_NAME[x.t] + '</span>' + state + '</div>' +
+      '<div class="m">' + esc(x.m) + '</div>' +
+      (canSpeak ? '<button type="button" class="say" data-act="say" aria-label="' + esc(x.w) + ' 발음 듣기">' + ICON_SAY + '</button>' : '');
+  }
+  els.wotd.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-act="say"]')) return;
+    say(WORDS[Number(els.wotd.dataset.i)].w);
+  });
 
   function renderChart14() {
     var t = today(), days = [], vals = [];
