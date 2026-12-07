@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.2.0';
+  var APP_VERSION = '1.3.0';
   var STORE_KEY = 'vocab3000-app';
   var INSTALL_KEY = 'vocab3000-install-hidden';
   var TIER_NAME = { 1: '기초', 2: '중급', 3: '심화' };
