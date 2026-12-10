@@ -81,7 +81,7 @@ html.locked, html.locked body { overflow: hidden; }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--surface); border-top: 1px solid var(--line);
   padding: 6px max(8px, env(safe-area-inset-right, 0px), calc((100% - 640px) / 2)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px), calc((100% - 640px) / 2));
 }
@@ -136,8 +136,8 @@ html.locked, html.locked body { overflow: hidden; }
 
 .quiet { display: grid; gap: 3px; }
 .quiet span { font-size: 13.5px; color: var(--muted); }
-#reviewBox { display: grid; gap: 10px; }
-#reviewBox:empty { display: none; }
+#reviewBox, #pReviewBox { display: grid; gap: 10px; }
+#reviewBox:empty, #pReviewBox:empty { display: none; }
 .btn.miss { background: var(--no-soft); border-color: transparent; color: var(--no); }
 
 .decks { display: grid; gap: 10px; }
@@ -313,6 +313,25 @@ html.locked, html.locked body { overflow: hidden; }
 .ex-en { font-size: 15px; line-height: 1.45; }
 .ex-en b { color: var(--accent); font-weight: 700; }
 .ex-ko { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+/* 회화 표현 카드: 앞면은 한국어(또는 영어), 뒷면은 영어 + 한국어. 영어의 핵심 표현은 강조색 */
+.f-ko { max-width: 100%; font-size: 22px; font-weight: 600; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.f-ko.sub { font-size: 16px; font-weight: 500; color: var(--muted); }
+.f-en { max-width: 100%; font-family: var(--font-word); font-size: 25px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; text-wrap: balance; }
+.f-en b { font-weight: inherit; color: var(--accent); }
+.f-tip { max-width: 100%; padding: 6px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; line-height: 1.45; color: var(--muted); word-break: keep-all; }
+.f-tip b { margin-right: 6px; font-weight: 700; color: var(--ink); }
+/* 말해서 확인 결과: 뒷면 아래쪽에 맞은 단어 수, 빠진 단어, 들린 말 */
+.face.back.has-heard { gap: 10px; padding-bottom: 18px; }
+.face.back.has-heard .f-en { font-size: 22px; }
+.f-heard { width: 100%; display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--no-soft); text-align: left; font-size: 13px; line-height: 1.45; }
+.f-heard.good { background: var(--t1-soft); }
+.f-heard-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.f-heard-h b { font-size: 14px; color: var(--no); }
+.f-heard.good .f-heard-h b { color: var(--t1); }
+.f-heard-h span { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-heard-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.f-heard-row > span:first-child { color: var(--muted); white-space: nowrap; }
+.f-heard-row > span:last-child { overflow-wrap: anywhere; }
 .stamp {
   position: absolute; top: 20px; z-index: 3; padding: 3px 12px; opacity: 0; pointer-events: none;
   font-size: 18px; font-weight: 800; border: 2px solid currentColor; border-radius: 8px; background: var(--surface);
@@ -323,6 +342,13 @@ html.locked, html.locked body { overflow: hidden; }
 .s-done h2 { margin: 0; font-size: 22px; text-wrap: balance; }
 .s-done p { margin: 0 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .done-acts { display: grid; gap: 8px; width: 100%; max-width: 320px; }
+.mic {
+  appearance: none; display: flex; align-items: center; justify-content: center; gap: 8px; height: 48px;
+  border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--accent); font-size: 15px; font-weight: 700;
+}
+.mic.on { background: var(--accent); color: var(--on-solid); }
+.mic.on svg { animation: micPulse 1s ease-in-out infinite; }
+@keyframes micPulse { 50% { opacity: .35; } }
 .s-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .act { appearance: none; height: 58px; font-size: 16px; font-weight: 800; border-radius: 14px; border: 1px solid var(--line); }
 .act.no { background: var(--surface); color: var(--no); }
