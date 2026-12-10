@@ -10,8 +10,8 @@
   var POS_FULL = { '명': '명사', '동': '동사', '형': '형용사', '부': '부사', '전': '전치사', '접': '접속사', '대': '대명사', '한': '한정사', '조': '조동사', '감': '감탄사', '수': '수사' };
   var INTERVAL = [0, 1, 2, 4, 7, 15]; // 복습 단계(1~5)별 다음 복습까지의 날 수
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-  var VIEWS = ['home', 'study', 'words', 'stats'];
-  var VIEW_TITLE = { home: '오늘', study: '카드', words: '단어장', stats: '기록' };
+  var VIEWS = ['home', 'study', 'speak', 'words', 'stats'];
+  var VIEW_TITLE = { home: '오늘', study: '카드', speak: '회화', words: '단어장', stats: '기록' };
   var GOALS = [10, 20, 30, 50, 100];
   var SIZES = [10, 20, 30, 50, 0];
   var ICON_SAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"></path><path d="M15.5 9a4 4 0 0 1 0 6"></path><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"></path></svg>';
@@ -41,9 +41,10 @@
 
   /* ---------- 기록 저장소 ----------
      w[단어] = { s: 'k'(외움) | 'l'(학습 중), b: 복습 단계 1~5, due: 다음 복습일, n: 본 횟수, x: 틀린 횟수, t: 마지막 학습일 }
-     d[날짜] = { c: 넘긴 카드, y: 외웠어요, n: 모르겠어요, k: 새로 외운 단어 } */
-  function defaults() { return { goal: 30, size: 20, shuffle: true, reverse: false, autoSpeak: false }; }
-  function freshStore() { return { v: 1, created: today(), w: dict(), d: dict(), s: defaults() }; }
+     d[날짜] = { c: 넘긴 카드, y: 외웠어요, n: 모르겠어요, k: 새로 외운 단어 }
+     p[표현 id], pd[날짜]: 회화 표현 기록. 형식은 w, d와 같고, 단어 기록·하루 목표와는 따로 센다. */
+  function defaults() { return { goal: 30, size: 20, shuffle: true, reverse: false, autoSpeak: false, pEn: false, pSpeak: true }; }
+  function freshStore() { return { v: 1, created: today(), w: dict(), d: dict(), p: dict(), pd: dict(), s: defaults() }; }
   function cleanWord(x) {
     var o = { s: x.s, n: num(x.n), x: num(x.x) };
     if (isDate(x.t)) o.t = x.t;
@@ -53,19 +54,24 @@
   }
   function normalize(d) {
     if (!d || typeof d !== 'object' || d.v !== 1) return null;
-    var out = { v: 1, created: isDate(d.created) ? d.created : today(), w: dict(), d: dict(), s: defaults() };
-    if (d.w && typeof d.w === 'object') Object.keys(d.w).forEach(function (k) {
-      var x = d.w[k];
-      if (k !== '__proto__' && x && typeof x === 'object' && (x.s === 'k' || x.s === 'l')) out.w[k] = cleanWord(x);
+    var out = { v: 1, created: isDate(d.created) ? d.created : today(), w: dict(), d: dict(), p: dict(), pd: dict(), s: defaults() };
+    // 회화 기록(p, pd)이 없는 예전 기록·백업 파일도 그대로 불러온다
+    ['w', 'p'].forEach(function (m) {
+      if (d[m] && typeof d[m] === 'object') Object.keys(d[m]).forEach(function (k) {
+        var x = d[m][k];
+        if (k !== '__proto__' && x && typeof x === 'object' && (x.s === 'k' || x.s === 'l')) out[m][k] = cleanWord(x);
+      });
     });
-    if (d.d && typeof d.d === 'object') Object.keys(d.d).forEach(function (k) {
-      var r = d.d[k];
-      if (isDate(k) && r && typeof r === 'object') out.d[k] = { c: num(r.c), y: num(r.y), n: num(r.n), k: num(r.k) };
+    ['d', 'pd'].forEach(function (m) {
+      if (d[m] && typeof d[m] === 'object') Object.keys(d[m]).forEach(function (k) {
+        var r = d[m][k];
+        if (isDate(k) && r && typeof r === 'object') out[m][k] = { c: num(r.c), y: num(r.y), n: num(r.n), k: num(r.k) };
+      });
     });
     var s = d.s && typeof d.s === 'object' ? d.s : {};
     if (GOALS.indexOf(s.goal) !== -1) out.s.goal = s.goal;
     if (SIZES.indexOf(s.size) !== -1) out.s.size = s.size;
-    ['shuffle', 'reverse', 'autoSpeak'].forEach(function (key) { if (typeof s[key] === 'boolean') out.s[key] = s[key]; });
+    ['shuffle', 'reverse', 'autoSpeak', 'pEn', 'pSpeak'].forEach(function (key) { if (typeof s[key] === 'boolean') out.s[key] = s[key]; });
     return out;
   }
   function loadStore() {
@@ -81,10 +87,21 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); saveWarned = false; }
     catch (e) { if (!saveWarned) { saveWarned = true; toast('기록을 저장하지 못했어요. 휴대폰 저장 공간을 확인해 주세요.'); } }
   }
-  function dayRec(day) { return store.d[day] || (store.d[day] = { c: 0, y: 0, n: 0, k: 0 }); }
+  function dayRec(days, day) { return days[day] || (days[day] = { c: 0, y: 0, n: 0, k: 0 }); }
+
+  /* 카드 한 장의 기록 위치. 단어(mode 'w')는 w·d, 회화 표현(mode 'p')은 p·pd에 쓴다. */
+  function recsOf(mode) { return mode === 'p' ? store.p : store.w; }
+  function daysOf(mode) { return mode === 'p' ? store.pd : store.d; }
+  function keyOf(x) { return x.id || x.w; }
+  function sayText(x) { return x.plain || x.w; }
 
   /* ---------- 단어 데이터 ---------- */
   var WORDS = [], ALPHA = [], EX = dict();
+
+  /* ---------- 회화 데이터 ----------
+     speaking.json = [{ id, ko, en, phrases: [[표현 id, 영어, 한국어, 언제 쓰는지], ...] }, ...]
+     영어 문장에서 *별표*로 감싼 부분이 외울 핵심 표현이라 굵게 보여 준다. */
+  var SITS = [], PHR = [], phrasesFailed = false;
 
   function counts() {
     var t = today();
@@ -105,10 +122,24 @@
     while (store.d[day] && store.d[day].c > 0) { n++; day = addDays(day, -1); }
     return n;
   }
-  function nextDue() {
+  function pCounts() {
+    var t = today(), r = { due: 0, todayMissed: 0, sit: [] };
+    SITS.forEach(function (st) {
+      var c = { k: 0, l: 0, n: 0, tot: st.items.length };
+      st.items.forEach(function (x) {
+        var s = store.p[x.id];
+        if (!s) { c.n++; return; }
+        if (s.s === 'k') c.k++; else { c.l++; if (s.due <= t) r.due++; }
+        if (missedToday(s, t)) r.todayMissed++;
+      });
+      r.sit.push(c);
+    });
+    return r;
+  }
+  function nextDue(recs) {
     var t = today(), best = null, cnt = 0;
-    Object.keys(store.w).forEach(function (k) {
-      var s = store.w[k];
+    Object.keys(recs).forEach(function (k) {
+      var s = recs[k];
       if (s.s !== 'l' || s.due <= t) return;
       if (best === null || s.due < best) { best = s.due; cnt = 1; } else if (s.due === best) cnt++;
     });
@@ -123,12 +154,21 @@
     return s.s === 'l' && s.b === 1 && s.t === t && s.due === addDays(t, 1);
   }
 
+  function dueFirst(recs) {
+    return function (a, b) { var sa = recs[keyOf(a)], sb = recs[keyOf(b)]; return sa.due < sb.due ? -1 : sa.due > sb.due ? 1 : sa.b - sb.b; };
+  }
+  /* 카드 묶음. 'p-'로 시작하면 회화 표현 묶음이고, tier 자리에 상황 번호(SITS의 index)가 온다. */
+  function isPhraseKind(kind) { return kind.indexOf('p-') === 0; }
+  function isPractice(kind) { return kind === 'today' || kind === 'p-today' || kind === 'p-again'; }
   function deckSource(kind, tier) {
     var t = today();
+    if (kind === 'p-review') return PHR.filter(function (x) { var s = store.p[x.id]; return s && s.s === 'l' && s.due <= t; }).sort(dueFirst(store.p));
+    if (kind === 'p-today') return PHR.filter(function (x) { return missedToday(store.p[x.id], t); });
+    if (kind === 'p-new') return SITS[tier] ? SITS[tier].items.filter(function (x) { return !store.p[x.id]; }) : [];
+    if (kind === 'p-again') return SITS[tier] ? SITS[tier].items.slice() : [];
     if (kind === 'today') return WORDS.filter(function (x) { return missedToday(store.w[x.w], t); });
     if (kind === 'review') {
-      return WORDS.filter(function (x) { var s = store.w[x.w]; return s && s.s === 'l' && s.due <= t; })
-        .sort(function (a, b) { var sa = store.w[a.w], sb = store.w[b.w]; return sa.due < sb.due ? -1 : sa.due > sb.due ? 1 : sa.b - sb.b; });
+      return WORDS.filter(function (x) { var s = store.w[x.w]; return s && s.s === 'l' && s.due <= t; }).sort(dueFirst(store.w));
     }
     if (kind === 'new') return WORDS.filter(function (x) { return x.t === tier && !store.w[x.w]; });
     if (kind === 'wrong') {
@@ -140,16 +180,25 @@
   }
   function deckTitle(kind, tier) {
     if (kind === 'new') return TIER_LABEL[tier] + ' 새 단어';
-    return { review: '오늘의 복습', today: '오늘 모른 단어 다시', wrong: '오답 노트', known: '외운 단어 다시 보기' }[kind] || '';
+    if (kind === 'p-new') return SITS[tier].ko;
+    if (kind === 'p-again') return SITS[tier].ko + ' 다시 연습';
+    return { review: '오늘의 복습', today: '오늘 모른 단어 다시', wrong: '오답 노트', known: '외운 단어 다시 보기',
+      'p-review': '회화 복습', 'p-today': '오늘 모른 표현 다시' }[kind] || '';
+  }
+  /* 섞는 순서: 단어는 카드 설정을 따른다. 새 표현은 상황의 흐름대로 두고, 복습·다시 연습만 섞는다. */
+  function orderDeck(kind, src) {
+    if (isPhraseKind(kind)) { if (kind !== 'p-new') shuffleArr(src); }
+    else if (kind !== 'wrong' && store.s.shuffle) shuffleArr(src);
+    return src;
   }
 
   /* 카드 한 장에 답했을 때 기록을 바꾸고, 되돌리기용 이전 상태를 돌려준다 */
-  function answer(x, yes, practice) {
-    var t = today();
-    var prevW = store.w[x.w] ? JSON.parse(JSON.stringify(store.w[x.w])) : null;
-    var prevD = store.d[t] ? JSON.parse(JSON.stringify(store.d[t])) : null;
-    var s = store.w[x.w] || { s: 'n', n: 0, x: 0 };
-    var day = dayRec(t);
+  function answer(x, yes, practice, mode) {
+    var t = today(), recs = recsOf(mode), days = daysOf(mode), key = keyOf(x);
+    var prevW = recs[key] ? JSON.parse(JSON.stringify(recs[key])) : null;
+    var prevD = days[t] ? JSON.parse(JSON.stringify(days[t])) : null;
+    var s = recs[key] || { s: 'n', n: 0, x: 0 };
+    var day = dayRec(days, t);
     s.n = (s.n || 0) + 1; s.t = t; day.c++;
     if (practice && s.s === 'l') {
       // 연습: 오늘 학습량에는 넣되 복습 단계·다음 복습일·틀린 횟수는 그대로 둔다
@@ -164,13 +213,14 @@
     } else {
       day.n++; s.x = (s.x || 0) + 1; s.s = 'l'; s.b = 1; s.due = addDays(t, 1); s.xd = t;
     }
-    store.w[x.w] = s;
+    recs[key] = s;
     save();
-    return { w: x.w, prevW: prevW, day: t, prevD: prevD };
+    return { m: mode, w: key, prevW: prevW, day: t, prevD: prevD };
   }
   function revert(u) {
-    if (u.prevW) store.w[u.w] = u.prevW; else delete store.w[u.w];
-    if (u.prevD) store.d[u.day] = u.prevD; else delete store.d[u.day];
+    var recs = recsOf(u.m), days = daysOf(u.m);
+    if (u.prevW) recs[u.w] = u.prevW; else delete recs[u.w];
+    if (u.prevD) days[u.day] = u.prevD; else delete days[u.day];
     save();
   }
   function setKnown(x, on) {
@@ -189,6 +239,7 @@
   var els = {};
   ['viewTitle', 'streakPill', 'install', 'installText', 'installBtn', 'installClose', 'today', 'ringFg', 'todayCards', 'todayGoal', 'todaySub',
     'reviewBox', 'wotd', 'tierDecks', 'chart14', 'chartReadout', 'studyDecks', 'optSize', 'optShuffle', 'optReverse', 'optSpeak', 'rowSpeak',
+    'pReviewBox', 'sitDecks', 'optPEn', 'optPSpeak', 'rowPSpeak',
     'wq', 'wTiers', 'wFilters', 'wCount', 'wList', 'wMore', 'statTiles', 'heatWrap', 'heatReadout', 'recentTable', 'recentBody', 'recentEmpty',
     'wrongList', 'wrongStart', 'optGoal', 'persistText', 'btnExport', 'btnImport', 'importFile', 'btnReset', 'aboutText',
     'session', 'sClose', 'sTitle', 'sCount', 'sUndo', 'sTally', 'sToday', 'sMeter', 'card', 'cardFront', 'cardBack', 'sSay', 'stampYes', 'stampNo',
@@ -278,7 +329,7 @@
     if (c.due > 0) {
       box.push('<button type="button" class="btn primary block big" data-kind="review" data-tier="0">오늘 복습할 단어 ' + fmt(c.due) + '개 시작</button>');
     } else {
-      var nd = nextDue();
+      var nd = nextDue(store.w);
       box.push('<div class="panel quiet"><b>오늘 복습할 단어가 없어요</b><span>' +
         (nd ? '다음 복습은 ' + labelDate(nd.date) + ', ' + fmt(nd.count) + '개예요.' : '모르겠어요를 누른 단어는 다음 날부터 여기에 나와요.') + '</span></div>');
     }
@@ -383,6 +434,40 @@
   bindSwitch(els.optReverse, 'reverse');
   bindSwitch(els.optSpeak, 'autoSpeak');
   els.optSize.addEventListener('change', function () { store.s.size = Number(els.optSize.value); save(); });
+
+  /* ---------- 회화 탭 ---------- */
+  function renderSpeak() {
+    setSwitch(els.optPEn, store.s.pEn);
+    setSwitch(els.optPSpeak, store.s.pSpeak);
+    els.rowPSpeak.hidden = !canSpeak;
+    if (!SITS.length) {
+      els.pReviewBox.innerHTML = phrasesFailed
+        ? '<div class="panel quiet"><b>회화 표현을 불러오지 못했어요</b><span>인터넷에 연결한 뒤 앱을 다시 열어 주세요.</span></div>'
+        : '<div class="panel quiet"><b>회화 표현을 불러오는 중이에요</b></div>';
+      els.sitDecks.innerHTML = '';
+      return;
+    }
+    var c = pCounts(), box = [];
+    if (c.due > 0) {
+      box.push('<button type="button" class="btn primary block big" data-kind="p-review" data-tier="0">오늘 복습할 표현 ' + fmt(c.due) + '개 시작</button>');
+    } else {
+      var nd = nextDue(store.p);
+      box.push('<div class="panel quiet"><b>오늘 복습할 표현이 없어요</b><span>' +
+        (nd ? '다음 복습은 ' + labelDate(nd.date) + ', ' + fmt(nd.count) + '개예요.' : '모르겠어요를 누른 표현은 다음 날부터 여기에 나와요.') + '</span></div>');
+    }
+    if (c.todayMissed > 0) {
+      box.push('<button type="button" class="btn block miss" data-kind="p-today" data-tier="0">오늘 모른 표현 ' + fmt(c.todayMissed) + '개 다시 보기</button>');
+    }
+    els.pReviewBox.innerHTML = box.join('');
+    // 새 표현이 남은 상황은 새 표현부터, 모두 시작한 상황은 전체를 다시 연습한다(연습이라 복습 일정은 그대로)
+    els.sitDecks.innerHTML = SITS.map(function (st, i) {
+      var sc = c.sit[i];
+      return deckHTML({ kind: sc.n ? 'p-new' : 'p-again', tier: i, cls: 't0', title: st.ko, count: sc.n ? '새 표현 ' + fmt(sc.n) : '다시 연습',
+        bar: sc.tot ? sc.k / sc.tot : 0, meta: st.en + ' · 외움 ' + fmt(sc.k) + ' · 학습 중 ' + fmt(sc.l) + ' / ' + fmt(sc.tot) });
+    }).join('');
+  }
+  bindSwitch(els.optPEn, 'pEn');
+  bindSwitch(els.optPSpeak, 'pSpeak');
 
   /* ---------- 단어장 ---------- */
   var W = { q: '', tier: 0, f: 'all', list: [], shown: 0 };
@@ -586,7 +671,9 @@
       if (!n) { toast('단어 3000 기록 파일이 아니에요. 내보내기로 만든 파일을 골라 주세요.'); return; }
       var kn = Object.keys(n.w).filter(function (k) { return n.w[k].s === 'k'; }).length;
       var dn = Object.keys(n.d).filter(function (k) { return n.d[k].c > 0; }).length;
-      confirmDlg('기록 불러오기', '지금 기록을 이 파일 내용으로 바꿀까요? 파일에는 외운 단어 ' + fmt(kn) + '개, 학습한 날 ' + fmt(dn) + '일이 들어 있어요.', '바꾸기', false, function () {
+      var pk = Object.keys(n.p).filter(function (k) { return n.p[k].s === 'k'; }).length;
+      confirmDlg('기록 불러오기', '지금 기록을 이 파일 내용으로 바꿀까요? 파일에는 외운 단어 ' + fmt(kn) + '개' + (pk ? ', 외운 표현 ' + fmt(pk) + '개' : '') +
+        ', 학습한 날 ' + fmt(dn) + '일이 들어 있어요.', '바꾸기', false, function () {
         store = n; save(); renderAll(); toast('기록을 불러왔어요.');
       });
     };
@@ -594,7 +681,7 @@
     fr.readAsText(f);
   });
   els.btnReset.addEventListener('click', function () {
-    confirmDlg('모든 기록 지우기', '외운 단어, 복습 일정, 날짜별 기록이 모두 지워지고 되돌릴 수 없어요. 먼저 내보내기로 백업해 두는 걸 권해요.', '모두 지우기', true, function () {
+    confirmDlg('모든 기록 지우기', '외운 단어와 회화 표현, 복습 일정, 날짜별 기록이 모두 지워지고 되돌릴 수 없어요. 먼저 내보내기로 백업해 두는 걸 권해요.', '모두 지우기', true, function () {
       var s = store.s; store = freshStore(); store.s = s; save(); renderAll(); toast('기록을 모두 지웠어요.');
     });
   });
@@ -606,14 +693,16 @@
 
   function sizeFor(n) { return store.s.size || n; }
   function startSession(kind, tier) {
-    if (!WORDS.length) return;
-    var src = deckSource(kind, tier);
+    var phrase = isPhraseKind(kind);
+    if (phrase ? !PHR.length : !WORDS.length) return;
+    var src = orderDeck(kind, deckSource(kind, tier));
     if (!src.length) { toast('지금 볼 카드가 없어요.'); return; }
-    if (kind !== 'wrong' && store.s.shuffle) shuffleArr(src);
-    S = { kind: kind, tier: tier, title: deckTitle(kind, tier), cards: src.slice(0, sizeFor(src.length)), at: 0, missed: [], tally: { y: 0, n: 0 }, undo: [], seen: new Set(), practice: kind === 'today' };
+    S = { mode: phrase ? 'p' : 'w', kind: kind, tier: tier, title: deckTitle(kind, tier), cards: src.slice(0, sizeFor(src.length)), at: 0, missed: [], tally: { y: 0, n: 0 }, undo: [], seen: new Set(), practice: isPractice(kind) };
     if (location.hash === '#session') showSession(); else location.hash = 'session';
   }
+  function noun() { return S && S.mode === 'p' ? '표현' : '단어'; }
   function showSession() {
+    els.card.setAttribute('aria-label', noun() + ' 카드. 누르면 뒤집혀요');
     els.session.hidden = false;
     document.documentElement.classList.add('locked');
     showCard();
@@ -644,7 +733,21 @@
     b.setAttribute('aria-expanded', String(open));
     b.querySelector('.ex-ko').hidden = !open;
   }
+  /* 회화 표현 카드. 기본은 앞면에 한국어(영어로 말해 보기), 영어 먼저 보기를 켜면 앞면에 영어(듣고 따라 말하기). */
+  function enHTML(x) { return '<div class="f-en" lang="en">' + esc(x.en).replace(/\*([^*]+)\*/g, '<b>$1</b>') + '</div>'; }
+  function phraseFace(x, side) {
+    var s = store.p[x.id];
+    var meta = '<div class="f-meta"><span class="tier t0">' + esc(SITS[x.sit].ko) + '</span>' +
+      (s && s.s === 'l' ? '<span class="st l">복습 ' + s.b + '/5</span>' : '') + '</div>';
+    var tip = '<div class="f-tip"><b>언제</b>' + esc(x.tip) + '</div>';
+    if (side === 'front') {
+      return meta + (store.s.pEn ? enHTML(x) : '<div class="f-ko">' + esc(x.ko) + '</div>') + tip +
+        '<div class="f-hint">' + (store.s.pEn ? '듣고 따라 말한 뒤 눌러서 뜻 보기' : '영어로 말해 본 뒤 눌러서 확인') + '</div>';
+    }
+    return meta + enHTML(x) + '<div class="f-ko sub">' + esc(x.ko) + '</div>' + tip;
+  }
   function faceHTML(x, side) {
+    if (x.id) return phraseFace(x, side);
     var s = store.w[x.w];
     var meta = '<div class="f-meta"><span class="tier t' + x.t + '">' + TIER_NAME[x.t] + '</span><span class="pos">' + esc(x.p) + '</span>' +
       (s && s.s === 'l' ? '<span class="st l">복습 ' + s.b + '/5</span>' : '') + '</div>';
@@ -658,13 +761,18 @@
   }
   function renderBack(x) {
     els.cardBack.innerHTML = faceHTML(x, 'back');
-    els.cardBack.classList.toggle('has-ex', !!EX[x.w]);
+    els.cardBack.classList.toggle('has-ex', !x.id && !!EX[x.w]);
   }
   function setFlip(on) {
     flipped = on;
     els.card.classList.toggle('flipped', on);
     els.cardFront.setAttribute('aria-hidden', String(on));
     els.cardBack.setAttribute('aria-hidden', String(!on));
+  }
+  /* 손으로 뒤집을 때. 한국어 먼저 보는 회화 카드는 뒤집어 영어가 보이면 바로 읽어 준다. */
+  function flipCard() {
+    setFlip(!flipped);
+    if (flipped && S && S.mode === 'p' && S.at < S.cards.length && store.s.pSpeak && !store.s.pEn) say(S.cards[S.at].plain);
   }
   function resetCardPos() {
     els.card.style.transition = 'none';
@@ -676,11 +784,11 @@
     els.card.style.transition = '';
   }
   function updateSessionBar() {
-    var n = S.cards.length, rec = store.d[today()];
+    var n = S.cards.length, rec = daysOf(S.mode)[today()];
     els.sTitle.textContent = S.title;
     els.sCount.textContent = fmt(Math.min(S.at + 1, n)) + ' / ' + fmt(n);
     els.sTally.textContent = '외움 ' + fmt(S.tally.y) + ' · 모름 ' + fmt(S.tally.n);
-    els.sToday.textContent = '오늘 ' + fmt(rec ? rec.c : 0) + ' / ' + fmt(store.s.goal) + '장';
+    els.sToday.textContent = S.mode === 'p' ? '오늘 회화 ' + fmt(rec ? rec.c : 0) + '개' : '오늘 ' + fmt(rec ? rec.c : 0) + ' / ' + fmt(store.s.goal) + '장';
     els.sMeter.style.width = (n ? S.at / n * 100 : 0).toFixed(1) + '%';
     els.sUndo.disabled = !S.undo.length;
     els.sHint.textContent = S.practice
@@ -703,15 +811,17 @@
     void els.card.offsetWidth;
     els.card.classList.remove('no-anim');
     if (!reduceMotion) { els.card.classList.remove('enter'); void els.card.offsetWidth; els.card.classList.add('enter'); }
-    if (store.s.autoSpeak && !store.s.reverse) say(x.w);
+    if (S.mode === 'p') { if (store.s.pSpeak && store.s.pEn) say(x.plain); }
+    else if (store.s.autoSpeak && !store.s.reverse) say(x.w);
   }
-  function remaining() { return deckSource(S.kind, S.tier).filter(function (x) { return !S.seen.has(x.w); }); }
+  function remaining() { return deckSource(S.kind, S.tier).filter(function (x) { return !S.seen.has(keyOf(x)); }); }
   function renderDone() {
-    var rest = remaining().length, rec = store.d[today()] || { c: 0 }, goal = store.s.goal, btns = [];
+    var rest = remaining().length, rec = daysOf(S.mode)[today()] || { c: 0 }, goal = store.s.goal, btns = [];
     var h = S.tally.n === 0 ? '한 묶음 끝, 전부 외웠어요' : '한 묶음 끝';
-    var p = '외움 ' + fmt(S.tally.y) + '개 · 모름 ' + fmt(S.tally.n) + '개<br>오늘 ' + fmt(rec.c) + ' / ' + fmt(goal) + '장' + (rec.c >= goal ? ' · 목표 달성' : '') +
-      (S.practice ? '<br>연습이라 복습 일정은 바뀌지 않았어요' : '');
-    if (S.missed.length) btns.push('<button type="button" class="act yes" data-done="missed">모른 단어 ' + fmt(S.missed.length) + '개 다시</button>');
+    var p = '외움 ' + fmt(S.tally.y) + '개 · 모름 ' + fmt(S.tally.n) + '개<br>' +
+      (S.mode === 'p' ? '오늘 연습한 표현 ' + fmt(rec.c) + '개' : '오늘 ' + fmt(rec.c) + ' / ' + fmt(goal) + '장' + (rec.c >= goal ? ' · 목표 달성' : '')) +
+      (!S.practice ? '' : S.kind === 'p-again' ? '<br>연습이라 복습 일정은 그대로예요<br>외운 표현을 모름으로 고르면 다시 복습에 들어가요' : '<br>연습이라 복습 일정은 바뀌지 않았어요');
+    if (S.missed.length) btns.push('<button type="button" class="act yes" data-done="missed">모른 ' + noun() + ' ' + fmt(S.missed.length) + '개 다시</button>');
     if (rest) btns.push('<button type="button" class="act ' + (S.missed.length ? 'no' : 'yes') + '" data-done="next">다음 ' + fmt(Math.min(sizeFor(rest), rest)) + '개 계속</button>');
     btns.push('<button type="button" class="link" data-done="close">끝내기</button>');
     els.sDone.innerHTML = '<h2>' + h + '</h2><p>' + p + '</p><div class="done-acts">' + btns.join('') + '</div>';
@@ -726,11 +836,10 @@
   els.sDone.addEventListener('click', function (e) {
     var b = e.target.closest('[data-done]'); if (!b || !S) return;
     var a = b.dataset.done;
-    if (a === 'missed') newRound(shuffleArr(S.missed.slice()), '모른 단어 다시', true);
+    if (a === 'missed') newRound(shuffleArr(S.missed.slice()), '모른 ' + noun() + ' 다시', true);
     else if (a === 'next') {
-      var src = remaining();
-      if (S.kind !== 'wrong' && store.s.shuffle) shuffleArr(src);
-      newRound(src.slice(0, sizeFor(src.length)), deckTitle(S.kind, S.tier), S.kind === 'today');
+      var src = orderDeck(S.kind, remaining());
+      newRound(src.slice(0, sizeFor(src.length)), deckTitle(S.kind, S.tier), isPractice(S.kind));
     } else endSession();
   });
 
@@ -746,9 +855,9 @@
   }
   function decide(yes) {
     if (!S || busy || S.at >= S.cards.length) return;
-    var x = S.cards[S.at], u = answer(x, yes, S.practice);
+    var x = S.cards[S.at], u = answer(x, yes, S.practice, S.mode);
     u.yes = yes; u.at = S.at;
-    S.undo.push(u); S.seen.add(x.w);
+    S.undo.push(u); S.seen.add(keyOf(x));
     if (yes) S.tally.y++; else { S.tally.n++; S.missed.push(x); }
     flyOut(yes ? 1 : -1, function () { if (S) { S.at++; showCard(); } });
   }
@@ -785,7 +894,7 @@
     if (!drag || e.pointerId !== drag.id) return;
     var d = drag; drag = null;
     els.card.classList.remove('dragging');
-    if (!d.moved) { if (!cancelled) { if (d.ex) toggleEx(d.ex); else setFlip(!flipped); } return; }
+    if (!d.moved) { if (!cancelled) { if (d.ex) toggleEx(d.ex); else flipCard(); } return; }
     if (!cancelled && Math.abs(d.dx) > 90) { decide(d.dx > 0); return; }
     els.card.style.transform = '';
     els.stampYes.style.opacity = '0';
@@ -802,14 +911,14 @@
   els.sNo.addEventListener('click', function () { decide(false); });
   els.sUndo.addEventListener('click', undoLast);
   els.sClose.addEventListener('click', endSession);
-  els.sSay.addEventListener('click', function () { if (S && S.at < S.cards.length) say(S.cards[S.at].w); });
+  els.sSay.addEventListener('click', function () { if (S && S.at < S.cards.length) say(sayText(S.cards[S.at])); });
 
   document.addEventListener('keydown', function (e) {
     if (!els.dlg.hidden) { if (e.key === 'Escape') closeDlg(false); return; }
     if (els.session.hidden || !S) return;
     var onButton = e.target && e.target.closest && e.target.closest('button');
     if (e.key === 'Escape') { e.preventDefault(); endSession(); }
-    else if ((e.key === ' ' || e.key === 'Enter') && !onButton) { if (S.at < S.cards.length) { e.preventDefault(); setFlip(!flipped); } }
+    else if ((e.key === ' ' || e.key === 'Enter') && !onButton) { if (S.at < S.cards.length) { e.preventDefault(); flipCard(); } }
     else if (e.key === 'ArrowRight') { e.preventDefault(); decide(true); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); decide(false); }
     else if (e.key === 'Backspace' || e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoLast(); }
@@ -830,7 +939,7 @@
   }
   function renderView(v) {
     if (!WORDS.length) return;
-    if (v === 'home') renderHome(); else if (v === 'study') renderStudy(); else if (v === 'words') renderWords(); else renderStats();
+    if (v === 'home') renderHome(); else if (v === 'study') renderStudy(); else if (v === 'speak') renderSpeak(); else if (v === 'words') renderWords(); else renderStats();
   }
   function renderAll() { renderView(currentView); renderAppbar(); }
   function showView(v) {
@@ -902,6 +1011,21 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   renderInstall();
+  // 회화 표현은 단어 목록을 받은 뒤 따로 받는다. 못 받아도 회화 탭 말고는 그대로 쓸 수 있다.
+  function loadPhrases() {
+    fetch('speaking.json')
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (data) {
+        SITS = data.map(function (st, i) {
+          return { id: st.id, ko: st.ko, en: st.en, items: st.phrases.map(function (p) {
+            return { id: p[0], en: p[1], ko: p[2], tip: p[3], plain: p[1].replace(/\*/g, ''), sit: i };
+          }) };
+        });
+        PHR = [].concat.apply([], SITS.map(function (st) { return st.items; }));
+        if (currentView === 'speak' && els.session.hidden) renderSpeak();
+      })
+      .catch(function () { phrasesFailed = true; if (currentView === 'speak') renderSpeak(); });
+  }
   // 예문은 단어 목록보다 커서 앱을 먼저 띄운 뒤 따로 받는다. 못 받아도 카드는 예문 없이 그대로 쓸 수 있다.
   function loadExamples() {
     fetch('sentences.json')
@@ -920,6 +1044,7 @@
       var h = location.hash.replace('#', '');
       if (VIEWS.indexOf(h) === -1) history.replaceState(null, '', '#home');
       route();
+      loadPhrases();
       loadExamples();
     })
     .catch(function () {
