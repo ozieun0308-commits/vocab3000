@@ -43,7 +43,7 @@
      w[단어] = { s: 'k'(외움) | 'l'(학습 중), b: 복습 단계 1~5, due: 다음 복습일, n: 본 횟수, x: 틀린 횟수, t: 마지막 학습일 }
      d[날짜] = { c: 넘긴 카드, y: 외웠어요, n: 모르겠어요, k: 새로 외운 단어 }
      p[표현 id], pd[날짜]: 회화 표현 기록. 형식은 w, d와 같고, 단어 기록·하루 목표와는 따로 센다. */
-  function defaults() { return { goal: 30, size: 20, shuffle: true, reverse: false, autoSpeak: false, pEn: false, pSpeak: true }; }
+  function defaults() { return { goal: 30, size: 20, shuffle: true, reverse: false, autoSpeak: false, pEn: false, pSpeak: true, micOk: false }; }
   function freshStore() { return { v: 1, created: today(), w: dict(), d: dict(), p: dict(), pd: dict(), s: defaults() }; }
   function cleanWord(x) {
     var o = { s: x.s, n: num(x.n), x: num(x.x) };
@@ -71,7 +71,7 @@
     var s = d.s && typeof d.s === 'object' ? d.s : {};
     if (GOALS.indexOf(s.goal) !== -1) out.s.goal = s.goal;
     if (SIZES.indexOf(s.size) !== -1) out.s.size = s.size;
-    ['shuffle', 'reverse', 'autoSpeak', 'pEn', 'pSpeak'].forEach(function (key) { if (typeof s[key] === 'boolean') out.s[key] = s[key]; });
+    ['shuffle', 'reverse', 'autoSpeak', 'pEn', 'pSpeak', 'micOk'].forEach(function (key) { if (typeof s[key] === 'boolean') out.s[key] = s[key]; });
     return out;
   }
   function loadStore() {
@@ -243,7 +243,7 @@
     'wq', 'wTiers', 'wFilters', 'wCount', 'wList', 'wMore', 'statTiles', 'heatWrap', 'heatReadout', 'recentTable', 'recentBody', 'recentEmpty',
     'wrongList', 'wrongStart', 'optGoal', 'persistText', 'btnExport', 'btnImport', 'importFile', 'btnReset', 'aboutText',
     'session', 'sClose', 'sTitle', 'sCount', 'sUndo', 'sTally', 'sToday', 'sMeter', 'card', 'cardFront', 'cardBack', 'sSay', 'stampYes', 'stampNo',
-    'sDone', 'sNo', 'sYes', 'sHint', 'dlg', 'dlgTitle', 'dlgText', 'dlgCancel', 'dlgOk', 'toast'].forEach(function (id) { els[id] = $(id); });
+    'sDone', 'sMic', 'sMicText', 'sNo', 'sYes', 'sHint', 'dlg', 'dlgTitle', 'dlgText', 'dlgCancel', 'dlgOk', 'toast'].forEach(function (id) { els[id] = $(id); });
   var tabs = [].slice.call(document.querySelectorAll('.tab'));
   var viewEls = {};
   VIEWS.forEach(function (v) { viewEls[v] = $('v-' + v); });
@@ -296,6 +296,40 @@
       if (enVoice) u.voice = enVoice;
       window.speechSynthesis.speak(u);
     } catch (e) {}
+  }
+
+  /* ---------- 말해서 확인: 말한 문장과 정답 비교 ----------
+     음성인식이 돌려준 글자와 정답 영어를 단어 단위로 맞춰 본다. 축약형(I'm ↔ I am), 숫자(3 ↔ three),
+     문장부호·대소문자 차이는 같은 말로 본다. 순서를 지키며 가장 많이 맞는 단어를 찾는다(LCS). */
+  var NUM_WORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+    'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  function speechTokens(text) {
+    var t = (' ' + String(text).toLowerCase() + ' ').replace(/[’‘]/g, "'").replace(/[-–—\/]/g, ' ')
+      .replace(/\bcan't\b/g, 'can not').replace(/\bwon't\b/g, 'will not').replace(/n't\b/g, ' not')
+      .replace(/'m\b/g, ' am').replace(/'re\b/g, ' are').replace(/'ve\b/g, ' have').replace(/'ll\b/g, ' will').replace(/'d\b/g, ' would')
+      .replace(/\b(it|that|what|here|there|she|he|how|who)'s\b/g, '$1 is').replace(/\blet's\b/g, 'let us');
+    return t.replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean).map(function (w) {
+      return /^\d+$/.test(w) && Number(w) < NUM_WORD.length ? NUM_WORD[Number(w)] : w;
+    });
+  }
+  function lcsHits(a, b) {
+    var n = a.length, m = b.length, L = [], i, j;
+    for (i = 0; i <= n; i++) { L.push([]); for (j = 0; j <= m; j++) L[i][j] = 0; }
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    var hit = [];
+    for (i = 0, j = 0; i < n && j < m;) {
+      if (a[i] === b[j]) { hit[i] = true; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+    }
+    return hit;
+  }
+  /* 결과: { id, text: 들린 말, ok: 맞은 단어 수, total: 정답 단어 수, miss: 빠진 단어(정답 문장에 쓰인 모양 그대로) } */
+  function compareSpeech(x, text) {
+    var surface = x.plain.split(/\s+/), target = [], owner = [];
+    surface.forEach(function (w, i) { speechTokens(w).forEach(function (t) { target.push(t); owner.push(i); }); });
+    var hit = lcsHits(target, speechTokens(text)), bad = {}, ok = 0;
+    target.forEach(function (t, k) { if (hit[k]) ok++; else bad[owner[k]] = true; });
+    var miss = surface.filter(function (w, i) { return bad[i]; }).map(function (w) { return w.replace(/[.,!?;:]+$/, ''); });
+    return { id: x.id, text: String(text).trim(), ok: ok, total: target.length, miss: miss };
   }
 
   /* ---------- 공통 조각 ---------- */
@@ -710,6 +744,7 @@
     askPersist();
   }
   function hideSession() {
+    stopListening(); heard = null;
     els.session.hidden = true;
     document.documentElement.classList.remove('locked');
     if (canSpeak) try { window.speechSynthesis.cancel(); } catch (e) {}
@@ -744,7 +779,18 @@
       return meta + (store.s.pEn ? enHTML(x) : '<div class="f-ko">' + esc(x.ko) + '</div>') + tip +
         '<div class="f-hint">' + (store.s.pEn ? '듣고 따라 말한 뒤 눌러서 뜻 보기' : '영어로 말해 본 뒤 눌러서 확인') + '</div>';
     }
-    return meta + enHTML(x) + '<div class="f-ko sub">' + esc(x.ko) + '</div>' + tip;
+    // 말해서 확인 결과가 있으면 "언제" 대신 결과를 보여 준다(언제는 앞면에서 이미 봤다)
+    var h = heard && heard.id === x.id ? heard : null;
+    return meta + enHTML(x) + '<div class="f-ko sub">' + esc(x.ko) + '</div>' + (h ? heardHTML(h) : tip);
+  }
+  function heardHTML(h) {
+    var rate = h.total ? h.ok / h.total : 0;
+    var verdict = rate === 1 ? '정확해요' : rate >= 0.8 ? '거의 맞았어요' : '발음을 듣고 다시 말해 보세요';
+    var miss = h.miss.slice(0, 8).join(', ') + (h.miss.length > 8 ? ' …' : '');
+    return '<div class="f-heard' + (rate >= 0.8 ? ' good' : '') + '">' +
+      '<div class="f-heard-h"><b>' + verdict + '</b><span>맞은 단어 ' + fmt(h.ok) + ' / ' + fmt(h.total) + '</span></div>' +
+      (h.miss.length ? '<div class="f-heard-row"><span>빠진 단어</span><span lang="en">' + esc(miss) + '</span></div>' : '') +
+      '<div class="f-heard-row"><span>들린 말</span><span lang="en">' + esc(h.text) + '</span></div></div>';
   }
   function faceHTML(x, side) {
     if (x.id) return phraseFace(x, side);
@@ -762,6 +808,7 @@
   function renderBack(x) {
     els.cardBack.innerHTML = faceHTML(x, 'back');
     els.cardBack.classList.toggle('has-ex', !x.id && !!EX[x.w]);
+    els.cardBack.classList.toggle('has-heard', !!(x.id && heard && heard.id === x.id));
   }
   function setFlip(on) {
     flipped = on;
@@ -774,6 +821,73 @@
     setFlip(!flipped);
     if (flipped && S && S.mode === 'p' && S.at < S.cards.length && store.s.pSpeak && !store.s.pEn) say(S.cards[S.at].plain);
   }
+
+  /* ---------- 말해서 확인: 음성인식 ----------
+     브라우저의 Web Speech API로 말한 영어를 글자로 받아 정답과 비교하고, 카드를 뒤집어 결과를 보여 준다.
+     Chrome·Safari 등에서만 되고 인터넷이 필요하다. 소리는 글자로 바꾸기 위해 브라우저 제공사 서버로 보내질 수 있어서
+     처음 한 번은 안내하고 동의를 받는다. 지원하지 않는 브라우저에서는 버튼을 숨기고, 카드 연습은 그대로 쓴다. */
+  function SRClass() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+  var listener = null, heard = null; // 지금 듣고 있는 인식기, 지금 카드의 비교 결과
+  var MIC_ERROR = {
+    'not-allowed': '마이크 사용이 허용되지 않았어요. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.',
+    'service-not-allowed': '이 브라우저에서는 음성인식을 쓸 수 없어요.',
+    'no-speech': '말소리가 들리지 않았어요. 버튼을 다시 누르고 말해 보세요.',
+    'audio-capture': '마이크를 찾지 못했어요.',
+    'network': '음성인식에는 인터넷 연결이 필요해요.'
+  };
+  function setMic(on) {
+    els.sMic.classList.toggle('on', on);
+    els.sMic.setAttribute('aria-pressed', String(on));
+    els.sMicText.textContent = on ? '듣고 있어요 · 누르면 멈춤' : '말해서 확인';
+  }
+  function stopListening() {
+    if (!listener) return;
+    var r = listener; listener = null;
+    try { r.abort(); } catch (e) {}
+    setMic(false);
+  }
+  function listen() {
+    if (!S || S.mode !== 'p' || S.at >= S.cards.length || busy) return;
+    if (listener) { try { listener.stop(); } catch (e) {} return; } // 듣는 중에 다시 누르면 지금까지 말한 것으로 끝낸다
+    var SR = SRClass();
+    if (!SR) return;
+    if (navigator.onLine === false) { toast('말해서 확인은 인터넷에 연결되어 있을 때만 쓸 수 있어요.'); return; }
+    if (!store.s.micOk) {
+      confirmDlg('말해서 확인', '영어로 말하면 글자로 받아 적어 정답과 비교해요. 음성인식은 인터넷이 필요하고, 말한 소리는 글자로 바꾸기 위해 ' +
+        '브라우저 제공사(Google, Apple 등)의 서버로 보내질 수 있어요. 학습 기록은 보내지 않아요.', '시작', false, function () {
+        store.s.micOk = true; save(); listen();
+      });
+      return;
+    }
+    var x = S.cards[S.at], r, got = false, failed = false;
+    try { r = new SR(); } catch (e) { toast('음성인식을 시작하지 못했어요.'); return; }
+    r.lang = 'en-US'; r.interimResults = false; r.continuous = false; r.maxAlternatives = 5;
+    r.onresult = function (e) {
+      if (listener !== r) return;
+      var alts = e.results && e.results[0], best = null;
+      for (var i = 0; alts && i < alts.length; i++) {
+        var c = compareSpeech(x, alts[i].transcript);
+        if (!best || c.ok > best.ok) best = c;
+      }
+      if (!best || !best.text) return;
+      got = true;
+      if (S && S.cards[S.at] === x) { heard = best; renderBack(x); if (!flipped) flipCard(); }
+    };
+    r.onerror = function (e) {
+      if (listener !== r || e.error === 'aborted') return;
+      failed = true;
+      toast(MIC_ERROR[e.error] || '음성인식이 잘 되지 않았어요. 다시 해 보세요.');
+    };
+    r.onend = function () {
+      if (listener !== r) return;
+      listener = null; setMic(false);
+      if (!got && !failed) toast(MIC_ERROR['no-speech']);
+    };
+    if (canSpeak) try { window.speechSynthesis.cancel(); } catch (e) {} // 앱이 읽어 주는 소리가 마이크에 들어가지 않게
+    listener = r; setMic(true);
+    try { r.start(); } catch (e) { listener = null; setMic(false); toast('음성인식을 시작하지 못했어요.'); }
+  }
+  els.sMic.addEventListener('click', listen);
   function resetCardPos() {
     els.card.style.transition = 'none';
     els.card.style.transform = '';
@@ -798,9 +912,11 @@
   function showCard() {
     if (!S) return;
     resetCardPos();
+    stopListening(); heard = null;
     var done = S.at >= S.cards.length;
     els.card.hidden = done; els.sDone.hidden = !done;
     els.sYes.disabled = done; els.sNo.disabled = done;
+    els.sMic.hidden = done || S.mode !== 'p' || !SRClass();
     updateSessionBar();
     if (done) { renderDone(); return; }
     els.card.classList.add('no-anim');
@@ -855,6 +971,7 @@
   }
   function decide(yes) {
     if (!S || busy || S.at >= S.cards.length) return;
+    stopListening();
     var x = S.cards[S.at], u = answer(x, yes, S.practice, S.mode);
     u.yes = yes; u.at = S.at;
     S.undo.push(u); S.seen.add(keyOf(x));
