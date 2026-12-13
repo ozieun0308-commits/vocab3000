@@ -1,6 +1,6 @@
 /* 단어 3000 서비스 워커: 앱 파일을 기기에 저장해 인터넷 없이도 열리게 한다.
    앱을 고치면 CACHE 이름의 숫자를 올린다. */
-var CACHE = 'vocab3000-v4';
+var CACHE = 'vocab3000-v5';
 var FONT_CACHE = 'vocab3000-fonts';
 var CORE = [
   './',
@@ -9,6 +9,7 @@ var CORE = [
   './app.js',
   './words.json',
   './sentences.json',
+  './speaking.json',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
